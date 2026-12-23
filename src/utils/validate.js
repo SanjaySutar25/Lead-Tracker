@@ -1,5 +1,5 @@
 import { isValidDateString } from './dateUtils.js'
-import { STATUSES } from './storage.js'
+import { STATUSES } from './constants.js'
 
 // Returns { field: message }. An empty object means the lead can be saved.
 export function validateLead(lead = {}, others = []) {

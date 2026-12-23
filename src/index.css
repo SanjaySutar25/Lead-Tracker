@@ -9,10 +9,12 @@ p{color:var(--muted)}
 .btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;padding:9px 14px;border:1px solid var(--line);border-radius:8px;background:#fff;color:var(--ink);font:inherit;cursor:pointer;white-space:nowrap}
 .btn svg{flex-shrink:0}
 .btn:hover{border-color:var(--purple)}
+.btn.danger:hover{border-color:var(--red);color:var(--red)}
 .btn:disabled{opacity:.45;cursor:default}
 .btn.primary{background:var(--purple);border-color:var(--purple);color:#fff}
 .icon-btn{display:inline-flex;align-items:center;justify-content:center;width:32px;height:32px;padding:0;border:1px solid transparent;border-radius:8px;background:transparent;color:var(--muted);cursor:pointer}
 .icon-btn:hover{background:#f3effb;color:var(--ink)}
+.icon-btn:disabled{opacity:.45;cursor:default}
 .cards{display:grid;grid-template-columns:repeat(6,1fr);gap:12px;margin:20px 0}
 .card,.panel{background:#fff;border:1px solid var(--line);border-radius:12px;box-shadow:0 4px 16px #3c1e8c0d}
 .card{padding:16px;display:grid;gap:6px;min-width:0}
@@ -31,6 +33,7 @@ table{width:100%;border-collapse:collapse;font-size:.9rem}
 th,td{text-align:left;padding:13px 16px;border-top:1px solid var(--line)}
 th{color:var(--muted);background:#faf9fe;font-weight:600;white-space:nowrap}
 .follow-up-cell{display:inline-flex;align-items:center;flex-wrap:wrap;gap:6px}
+.row-actions{display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap}
 .overdue-row{background:#fff6f6}
 .overdue-row td:first-child{box-shadow:inset 4px 0 var(--red)}
 .badge{display:inline-block;padding:3px 9px;border-radius:20px;font-size:.75rem;font-weight:600;white-space:nowrap}
@@ -66,7 +69,7 @@ small{color:var(--red);font-weight:500}
   tr{border-top:1px solid var(--line);padding:8px 0}
   td{display:flex;justify-content:space-between;align-items:center;gap:12px;border:0;padding:6px 16px;text-align:right;overflow-wrap:anywhere}
   td::before{content:attr(data-label);color:var(--muted);font-weight:600;flex-shrink:0;text-align:left}
-  .follow-up-cell{justify-content:flex-end}
+  .follow-up-cell,.row-actions{justify-content:flex-end}
   .overdue-row{box-shadow:inset 4px 0 var(--red)}
   .overdue-row td:first-child{box-shadow:none}
 }

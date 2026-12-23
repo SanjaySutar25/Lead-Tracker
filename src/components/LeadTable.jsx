@@ -1,11 +1,11 @@
-import { Pencil } from 'lucide-react'
+import { Pencil, Trash2 } from 'lucide-react'
 import StatusBadge from './StatusBadge.jsx'
 import { formatDate, getFollowUpState } from '../utils/dateUtils.js'
 
 const LABELS = { overdue: 'Overdue', today: 'Today', upcoming: 'Upcoming' }
 const HEADINGS = ['Name', 'Email', 'Phone', 'Status', 'Follow-up Date', 'Actions']
 
-export default function LeadTable({ leads, today, onEdit }) {
+export default function LeadTable({ leads, today, onEdit, onDelete }) {
   return (
     <table>
       <thead>
@@ -27,9 +27,14 @@ export default function LeadTable({ leads, today, onEdit }) {
                 </span>
               </td>
               <td data-label="Actions">
-                <button type="button" className="btn" onClick={() => onEdit(lead)} aria-label={`Edit ${lead.name}`}>
-                  <Pencil size={14} aria-hidden="true" /> Edit
-                </button>
+                <span className="row-actions">
+                  <button type="button" className="btn" onClick={() => onEdit(lead)} aria-label={`Edit ${lead.name}`}>
+                    <Pencil size={14} aria-hidden="true" /> Edit
+                  </button>
+                  <button type="button" className="btn danger" onClick={() => onDelete(lead)} aria-label={`Delete ${lead.name}`}>
+                    <Trash2 size={14} aria-hidden="true" /> Delete
+                  </button>
+                </span>
               </td>
             </tr>
           )

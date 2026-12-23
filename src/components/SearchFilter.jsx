@@ -1,5 +1,5 @@
 import { Search, X } from 'lucide-react'
-import { STATUSES } from '../utils/storage.js'
+import { STATUSES } from '../utils/constants.js'
 
 export default function SearchFilter({ query, status, onQuery, onStatus, onClear }) {
   return (

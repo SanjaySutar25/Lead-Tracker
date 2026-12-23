@@ -1,5 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { api } from '../src/utils/api.js'
 import {
   formatDate,
   getFollowUpState,
@@ -8,51 +9,15 @@ import {
   toLocalDateString,
 } from '../src/utils/dateUtils.js'
 import { createLead, filterLeads, normalizeLeadValues, updateLead } from '../src/utils/leads.js'
-import { loadLeads, saveLeads, STORAGE_KEY } from '../src/utils/storage.js'
 import { validateLead } from '../src/utils/validate.js'
 
-function withMockLocalStorage(impl, fn) {
-  const original = globalThis.localStorage
-  Object.defineProperty(globalThis, 'localStorage', {
-    value: impl,
-    configurable: true,
-    writable: true,
-  })
+async function withMockFetch(impl, fn) {
+  const original = globalThis.fetch
+  globalThis.fetch = impl
   try {
-    fn()
+    await fn()
   } finally {
-    if (original === undefined) {
-      delete globalThis.localStorage
-    } else {
-      Object.defineProperty(globalThis, 'localStorage', {
-        value: original,
-        configurable: true,
-        writable: true,
-      })
-    }
-  }
-}
-
-function createMemoryStorage(initial = {}, { failGet = false, failSetMatch = null } = {}) {
-  const store = new Map(Object.entries(initial))
-  return {
-    store,
-    getItem(key) {
-      if (failGet) throw new Error('Storage read blocked')
-      return store.has(key) ? store.get(key) : null
-    },
-    setItem(key, value) {
-      if (failSetMatch && failSetMatch(key, value)) {
-        throw new Error('QuotaExceededError')
-      }
-      store.set(key, String(value))
-    },
-    removeItem(key) {
-      store.delete(key)
-    },
-    clear() {
-      store.clear()
-    },
+    globalThis.fetch = original
   }
 }
 
@@ -107,7 +72,10 @@ test('validation covers required fields, formats, statuses, dates, and missing p
 
   assert.deepEqual(validateLead({ name: 'Aarav', email: 'a@b.co', phone: '' }), {})
   assert.deepEqual(validateLead({ name: 'Priya', email: '', phone: '+91 98200 11223' }), {})
-  assert.deepEqual(validateLead({ name: 'Rohan', email: 'rohan@test.com', phone: '9820011223', status: 'New', followUpDate: '2024-02-29' }), {})
+  assert.deepEqual(
+    validateLead({ name: 'Rohan', email: 'rohan@test.com', phone: '9820011223', status: 'New', followUpDate: '2024-02-29' }),
+    {},
+  )
 
   assert.ok(validateLead({ name: 'Bad', email: 'not-an-email', phone: '' }).email)
   assert.ok(validateLead({ name: 'Bad', email: '', phone: '12345' }).phone)
@@ -120,8 +88,8 @@ test('validation covers required fields, formats, statuses, dates, and missing p
 
 test('duplicate email and phone validation trims whitespace and ignores phone punctuation', () => {
   const existing = [
-    { id: '1', name: 'Aarav', email: '  Aarav@Example.com ', phone: '(982) 001-1223', status: 'New', followUpDate: '' },
-    { id: '2', name: 'Priya', email: 'priya@example.com', phone: '', status: 'Contacted', followUpDate: '' },
+    { id: 1, name: 'Aarav', email: '  Aarav@Example.com ', phone: '(982) 001-1223', status: 'New', followUpDate: '' },
+    { id: 2, name: 'Priya', email: 'priya@example.com', phone: '', status: 'Contacted', followUpDate: '' },
   ]
 
   const dupEmail = validateLead({ name: 'Copy', email: 'aarav@example.com', phone: '' }, existing)
@@ -130,14 +98,12 @@ test('duplicate email and phone validation trims whitespace and ignores phone pu
   const dupPhone = validateLead({ name: 'Copy', email: '', phone: '98200 11223' }, existing)
   assert.equal(dupPhone.phone, 'Another lead already uses this phone number.')
 
-  // Editing an existing lead excludes itself from `others`, so keeping its own contact is valid.
-  const othersForLead1 = existing.filter((l) => l.id !== '1')
+  const othersForLead1 = existing.filter((l) => l.id !== 1)
   assert.deepEqual(
     validateLead({ name: 'Aarav Updated', email: 'aarav@example.com', phone: '9820011223', status: 'Contacted', followUpDate: '' }, othersForLead1),
     {},
   )
 
-  // Blank phone does not collide with another lead that also has a blank phone.
   assert.deepEqual(validateLead({ name: 'New Lead', email: 'new@example.com', phone: '' }, existing), {})
 })
 
@@ -148,17 +114,17 @@ test('add and edit lead helpers normalize values without mutating existing lists
   )
 
   const initial = [
-    { id: 'l-1', name: 'Existing', email: 'ex@example.com', phone: '', status: 'New', followUpDate: '2026-12-20' },
+    { id: 1, name: 'Existing', email: 'ex@example.com', phone: '', status: 'New', followUpDate: '2026-12-20' },
   ]
   const added = createLead(
     initial,
     { name: '  New Lead ', email: ' new@example.com ', phone: '', status: 'Contacted', followUpDate: '2026-12-30' },
-    'l-2',
+    2,
   )
   assert.equal(initial.length, 1)
   assert.equal(added.length, 2)
   assert.deepEqual(added[0], {
-    id: 'l-2',
+    id: 2,
     name: 'New Lead',
     email: 'new@example.com',
     phone: '',
@@ -166,7 +132,7 @@ test('add and edit lead helpers normalize values without mutating existing lists
     followUpDate: '2026-12-30',
   })
 
-  const edited = updateLead(added, 'l-1', {
+  const edited = updateLead(added, 1, {
     name: ' Existing Edited ',
     email: 'ex2@example.com',
     phone: ' 9998887776 ',
@@ -175,7 +141,7 @@ test('add and edit lead helpers normalize values without mutating existing lists
   })
   assert.equal(added[1].name, 'Existing')
   assert.deepEqual(edited[1], {
-    id: 'l-1',
+    id: 1,
     name: 'Existing Edited',
     email: 'ex2@example.com',
     phone: '9998887776',
@@ -187,111 +153,61 @@ test('add and edit lead helpers normalize values without mutating existing lists
 
 test('search and status filtering apply individually and together', () => {
   const leads = [
-    { id: '1', name: 'Aarav Sharma', email: 'a@example.com', phone: '', status: 'New', followUpDate: '' },
-    { id: '2', name: 'Aarav Verma', email: 'av@example.com', phone: '', status: 'Won', followUpDate: '' },
-    { id: '3', name: 'Priya Nair', email: 'p@example.com', phone: '', status: 'Won', followUpDate: '' },
-    { id: '4', name: 'Neha Kapoor', email: 'n@example.com', phone: '', status: 'Lost', followUpDate: '' },
+    { id: 1, name: 'Aarav Sharma', email: 'a@example.com', phone: '', status: 'New', followUpDate: '' },
+    { id: 2, name: 'Aarav Verma', email: 'av@example.com', phone: '', status: 'Won', followUpDate: '' },
+    { id: 3, name: 'Priya Nair', email: 'p@example.com', phone: '', status: 'Won', followUpDate: '' },
+    { id: 4, name: 'Neha Kapoor', email: 'n@example.com', phone: '', status: 'Lost', followUpDate: '' },
   ]
 
   assert.equal(filterLeads(leads, '', '').length, 4)
-  assert.deepEqual(filterLeads(leads, '  aarav ', '').map((l) => l.id), ['1', '2'])
-  assert.deepEqual(filterLeads(leads, '', 'Won').map((l) => l.id), ['2', '3'])
-  assert.deepEqual(filterLeads(leads, 'aarav', 'Won').map((l) => l.id), ['2'])
+  assert.deepEqual(filterLeads(leads, '  aarav ', '').map((l) => l.id), [1, 2])
+  assert.deepEqual(filterLeads(leads, '', 'Won').map((l) => l.id), [2, 3])
+  assert.deepEqual(filterLeads(leads, 'aarav', 'Won').map((l) => l.id), [2])
   assert.deepEqual(filterLeads(leads, 'aarav', 'Lost'), [])
 })
 
-test('localStorage seeds on first run, persists valid leads, and preserves empty lists', () => {
-  const storage = createMemoryStorage()
-  withMockLocalStorage(storage, () => {
-    const first = loadLeads()
-    assert.equal(first.leads.length, 6)
-    assert.equal(first.warning, '')
-    assert.ok(storage.store.has(STORAGE_KEY))
-
-    const custom = [
-      { id: 'c-1', name: 'Custom Lead', email: 'c@example.com', phone: '', status: 'Contacted', followUpDate: '2026-12-30' },
-    ]
-    assert.equal(saveLeads(custom), true)
-    assert.deepEqual(loadLeads(), { leads: custom, warning: '' })
-
-    assert.equal(saveLeads([]), true)
-    assert.deepEqual(loadLeads(), { leads: [], warning: '' })
-  })
-})
-
-test('localStorage recovers from corrupted JSON, non-array data, partial corruption, and invalid entries', () => {
-  // Invalid JSON
-  const badJson = createMemoryStorage({ [STORAGE_KEY]: '{broken-json' })
-  withMockLocalStorage(badJson, () => {
-    const result = loadLeads()
-    assert.equal(result.leads.length, 6)
-    assert.match(result.warning, /backup/i)
-    const backupKey = [...badJson.store.keys()].find((k) => k.startsWith(`${STORAGE_KEY}.backup-`))
-    assert.ok(backupKey)
-    assert.equal(badJson.store.get(backupKey), '{broken-json')
-    assert.equal(JSON.parse(badJson.store.get(STORAGE_KEY)).length, 6)
-  })
-
-  // Non-array JSON
-  const nonArray = createMemoryStorage({ [STORAGE_KEY]: '{"oops":true}' })
-  withMockLocalStorage(nonArray, () => {
-    const result = loadLeads()
-    assert.equal(result.leads.length, 6)
-    assert.match(result.warning, /backup/i)
-  })
-
-  // Mixed valid and invalid leads keeps valid ones
-  const validLead = { id: 'ok-1', name: 'Valid Lead', email: 'v@example.com', phone: '', status: 'New', followUpDate: '2026-12-23' }
-  const mixed = createMemoryStorage({
-    [STORAGE_KEY]: JSON.stringify([
-      validLead,
-      { id: 'bad-1', name: 'Bad Date', email: 'b@example.com', phone: '', status: 'New', followUpDate: '2026-02-30' },
-      { id: 'bad-2', name: 'No Contact', email: '', phone: '   ', status: 'New', followUpDate: '' },
-      null,
-    ]),
-  })
-  withMockLocalStorage(mixed, () => {
-    const result = loadLeads()
-    assert.deepEqual(result.leads, [validLead])
-    assert.match(result.warning, /backup/i)
-  })
-
-  // All entries invalid recovers with seed leads
-  const allInvalid = createMemoryStorage({
-    [STORAGE_KEY]: JSON.stringify([
-      { id: 'x', name: 'Bad Status', email: 'x@example.com', phone: '', status: 'Unknown', followUpDate: '' },
-    ]),
-  })
-  withMockLocalStorage(allInvalid, () => {
-    const result = loadLeads()
-    assert.equal(result.leads.length, 6)
-    assert.match(result.warning, /backup/i)
-  })
-})
-
-test('localStorage failure modes return safe warnings without throwing', () => {
-  const blockedRead = createMemoryStorage({}, { failGet: true })
-  withMockLocalStorage(blockedRead, () => {
-    const result = loadLeads()
-    assert.equal(result.leads.length, 6)
-    assert.match(result.warning, /unavailable/i)
-  })
-
-  const blockedWrite = createMemoryStorage({ [STORAGE_KEY]: '{broken' }, { failSetMatch: () => true })
-  withMockLocalStorage(blockedWrite, () => {
-    assert.equal(saveLeads([]), false)
-    const result = loadLeads()
-    assert.equal(result.leads.length, 6)
-    assert.match(result.warning, /could not be backed up/i)
-  })
-
-  const backupOnlyWrite = createMemoryStorage(
-    { [STORAGE_KEY]: '{broken' },
-    { failSetMatch: (key) => key === STORAGE_KEY },
+test('API client sends CRUD requests and surfaces server/network errors cleanly', async () => {
+  const calls = []
+  await withMockFetch(
+    async (url, opts) => {
+      calls.push({ url, opts })
+      if (opts.method === 'DELETE') return { status: 204, ok: true }
+      if (opts.method === 'GET') return { status: 200, ok: true, json: async () => [{ id: 1, name: 'Aarav' }] }
+      if (opts.method === 'POST') return { status: 201, ok: true, json: async () => ({ id: 2, ...JSON.parse(opts.body) }) }
+      if (opts.method === 'PUT') return { status: 200, ok: true, json: async () => ({ id: 2, ...JSON.parse(opts.body) }) }
+      throw new Error('Unexpected call')
+    },
+    async () => {
+      assert.deepEqual(await api.list(), [{ id: 1, name: 'Aarav' }])
+      const created = await api.create({ name: 'New', email: 'n@example.com', phone: '', status: 'New', followUpDate: '' })
+      assert.equal(created.id, 2)
+      const updated = await api.update(2, { name: 'Edited', email: 'n@example.com', phone: '', status: 'Won', followUpDate: '' })
+      assert.equal(updated.status, 'Won')
+      assert.equal(await api.remove(2), null)
+    },
   )
-  withMockLocalStorage(backupOnlyWrite, () => {
-    const result = loadLeads()
-    assert.equal(result.leads.length, 6)
-    assert.match(result.warning, /could not be saved/i)
-  })
+
+  assert.equal(calls[0].url, '/api/leads')
+  assert.equal(calls[0].opts.method, 'GET')
+  assert.equal(calls[1].opts.method, 'POST')
+  assert.equal(calls[2].url, '/api/leads/2')
+  assert.equal(calls[2].opts.method, 'PUT')
+  assert.equal(calls[3].url, '/api/leads/2')
+  assert.equal(calls[3].opts.method, 'DELETE')
+
+  await withMockFetch(
+    async () => ({ status: 409, ok: false, json: async () => ({ error: 'Duplicate email' }) }),
+    async () => {
+      await assert.rejects(() => api.create({ name: 'Dup' }), /Duplicate email/)
+    },
+  )
+
+  await withMockFetch(
+    async () => {
+      throw new TypeError('fetch failed')
+    },
+    async () => {
+      await assert.rejects(() => api.list(), /Cannot reach the server/)
+    },
+  )
 })
